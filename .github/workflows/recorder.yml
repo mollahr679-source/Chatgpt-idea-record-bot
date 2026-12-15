@@ -1,4 +1,3 @@
-
 name: Live Recorder Runner
 
 on:
@@ -8,6 +7,7 @@ on:
         description: Recording title
         required: true
         type: string
+
       format:
         description: Stream format
         required: true
@@ -15,14 +15,17 @@ on:
         options:
           - m3u8
           - mpd
+
       stream_url:
-        description: Authorized public HTTPS stream URL
+        description: Authorized DRM-free HTTPS stream
         required: true
         type: string
+
       duration:
-        description: Duration in minutes
+        description: Recording duration in minutes
         required: true
         type: string
+
       chat_id:
         description: Telegram chat ID
         required: true
@@ -37,22 +40,90 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Checkout
+      - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg and Requests
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          python -m pip install requests
 
-      - name: Record
+      - name: Validate inputs
+        env:
+          STREAM_URL: ${{ inputs.stream_url }}
+          DURATION: ${{ inputs.duration }}
+          FORMAT: ${{ inputs.format }}
+        run: |
+          python - <<'PY'
+          import os
+
+          assert os.environ["STREAM_URL"].startswith("https://")
+          assert os.environ["FORMAT"] in ("m3u8", "mpd")
+          d = int(os.environ["DURATION"])
+          assert 1 <= d <= 360
+          print("Inputs validated")
+          PY
+
+      - name: Start Recording
         env:
           STREAM_URL: ${{ inputs.stream_url }}
           RECORD_TITLE: ${{ inputs.title }}
           DURATION: ${{ inputs.duration }}
-          FORMAT: ${{ inputs.format }}
-        run: |
-          python record.py
+        run: python record.py
 
-      - name: Show result
-        run: ls -lh *.mp4
+      - name: Upload to GoFile and send Telegram link
+        if: success()
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          python - <<'PY'
+          import os
+          import glob
+          import requests
+
+          files = glob.glob("*.mp4")
+          if not files:
+              raise SystemExit("Recording file not found")
+
+          filename = files[0]
+
+          with open(filename, "rb") as f:
+              r = requests.post(
+                  "https://upload.gofile.io/uploadfile",
+                  files={"file": (os.path.basename(filename), f)},
+                  timeout=3600
+              )
+
+          r.raise_for_status()
+          result = r.json()
+
+          if result.get("status") != "ok":
+              raise SystemExit("GoFile upload failed")
+
+          link = result["data"]["downloadPage"]
+
+          message = (
+              "✅ Recording Completed!\n\n"
+              f"🎬 Title: {os.environ['TITLE']}\n"
+              f"🔗 Download: {link}"
+          )
+
+          t = requests.post(
+              f"https://api.telegram.org/bot{os.environ['BOT_TOKEN']}/sendMessage",
+              json={
+                  "chat_id": os.environ["CHAT_ID"],
+                  "text": message
+              },
+              timeout=30
+          )
+
+          t.raise_for_status()
+          print("Telegram notification sent")
+          PY
+
+      - name: Show recording file
+        if: always()
+        run: ls -lh *.mp4 || true
