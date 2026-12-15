@@ -17,15 +17,53 @@ on:
           - m3u8
           - mpd
 
+      stream_url:
+        description: Authorized DRM-free stream URL
+        required: true
+        type: string
+
+      duration:
+        description: Duration in minutes
+        required: true
+        type: string
+
+      chat_id:
+        description: Telegram chat ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
 jobs:
   recorder:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
 
     steps:
-      - name: Start
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check inputs
+        env:
+          STREAM_URL: ${{ inputs.stream_url }}
+          DURATION: ${{ inputs.duration }}
+          FORMAT: ${{ inputs.format }}
         run: |
-          echo "Live Recorder Runner started"
-          echo "Title: ${{ inputs.title }}"
-          echo "Format: ${{ inputs.format }}"
-          echo "Ready for recording integration"
+          if [ "$DURATION" -lt 1 ] || [ "$DURATION" -gt 360 ]; then
+            echo "Invalid duration"
+            exit 1
+          fi
+
+          if [ "$FORMAT" != "m3u8" ] && [ "$FORMAT" != "mpd" ]; then
+            echo "Invalid format"
+            exit 1
+          fi
+
+          case "$STREAM_URL" in
+            https://*) ;;
+            *) echo "HTTPS URL required"; exit 1 ;;
+          esac
+
+          echo "Input validation completed."
+          echo "Recording engine is not installed yet."
