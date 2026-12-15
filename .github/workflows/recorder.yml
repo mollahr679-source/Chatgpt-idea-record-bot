@@ -8,7 +8,6 @@ on:
         description: Recording title
         required: true
         type: string
-
       format:
         description: Stream format
         required: true
@@ -16,17 +15,14 @@ on:
         options:
           - m3u8
           - mpd
-
       stream_url:
-        description: Authorized DRM-free stream URL
+        description: Authorized public HTTPS stream URL
         required: true
         type: string
-
       duration:
         description: Duration in minutes
         required: true
         type: string
-
       chat_id:
         description: Telegram chat ID
         required: true
@@ -44,26 +40,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check inputs
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Record
         env:
           STREAM_URL: ${{ inputs.stream_url }}
+          RECORD_TITLE: ${{ inputs.title }}
           DURATION: ${{ inputs.duration }}
           FORMAT: ${{ inputs.format }}
         run: |
-          if [ "$DURATION" -lt 1 ] || [ "$DURATION" -gt 360 ]; then
-            echo "Invalid duration"
-            exit 1
-          fi
+          python record.py
 
-          if [ "$FORMAT" != "m3u8" ] && [ "$FORMAT" != "mpd" ]; then
-            echo "Invalid format"
-            exit 1
-          fi
-
-          case "$STREAM_URL" in
-            https://*) ;;
-            *) echo "HTTPS URL required"; exit 1 ;;
-          esac
-
-          echo "Input validation completed."
-          echo "Recording engine is not installed yet."
+      - name: Show result
+        run: ls -lh *.mp4
